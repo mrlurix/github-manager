@@ -43,8 +43,9 @@ from ..widgets import (
     label,
 )
 from .base import Page
+from .repo_local import LocalTab
 
-TABS = ["Files", "Branches", "Tags", "Collaborators", "Webhooks"]
+TABS = ["Files", "Branches", "Tags", "Collaborators", "Webhooks", "Local"]
 
 #: Collaborator permissions, mapped to the values the API expects.
 PERMISSIONS = {
@@ -126,6 +127,7 @@ class RepoAdminPage(Page):
         self._build_tags_tab()
         self._build_collaborators_tab()
         self._build_webhooks_tab()
+        self._build_local_tab()
 
         self.status = label("", "faint")
         layout.addWidget(self.status)
@@ -210,6 +212,7 @@ class RepoAdminPage(Page):
             self._load_tags,
             self._load_collaborators,
             self._load_webhooks,
+            self._load_local,
         )[index]
         loader()
 
@@ -528,6 +531,23 @@ class RepoAdminPage(Page):
             item.setToolTip(str(hook.get("config", {}).get("url", "")))
             self.hooks.addItem(item)
         self.status.setText(f"{len(hooks)} webhook(s)")
+
+    # ------------------------------------------------------------------- local
+    def _build_local_tab(self) -> None:
+        # Appended last so every existing tab keeps its index: _load_all
+        # dispatches by position, and inserting in the middle would silently
+        # point five loaders at the wrong tabs.
+        self.local = LocalTab(self)
+        self.tabs.addTab(self.local, "Local")
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+
+    def _on_tab_changed(self, index: int) -> None:
+        if self.tabs.widget(index) is self.local:
+            self._load_local()
+
+    def _load_local(self) -> None:
+        self.local.set_repo(self.repo)
+        self.local.refresh()
 
     # ---------------------------------------------------------------- actions
     def upload_files(self) -> None:

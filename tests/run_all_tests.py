@@ -25,6 +25,7 @@ SUITES = [
     "layout_test.py",
     "responsive_test.py",
     "repo_admin_test.py",
+    "git_test.py",
 ]
 
 

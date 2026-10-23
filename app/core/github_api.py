@@ -193,6 +193,9 @@ class RepoSummary:
     html_url: str = ""
     owner: str = ""
     visibility: str = "public"
+    #: The address the API says to clone from. Preferred over constructing one,
+    #: because it is also right for a GitHub Enterprise host.
+    clone_url: str = ""
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> "RepoSummary":
@@ -223,6 +226,7 @@ class RepoSummary:
             html_url=raw.get("html_url") or "",
             owner=owner,
             visibility=raw.get("visibility") or ("private" if raw.get("private") else "public"),
+            clone_url=raw.get("clone_url") or "",
         )
 
 

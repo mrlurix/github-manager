@@ -89,6 +89,7 @@ def test_page(repo: str) -> None:
     from app.ui.context import AppContext
     from app.ui.main_window import MainWindow
     from app.ui.pages.repo_admin import PERMISSIONS, RepoAdminPage
+    from app.ui.pages.repo_local import LocalTab
 
     app = QApplication.instance() or QApplication(sys.argv)
     ctx = AppContext()
@@ -102,10 +103,11 @@ def test_page(repo: str) -> None:
     page = next(p for p in window.pages if isinstance(p, RepoAdminPage))
     check("the page is reachable from the stack", page is not None)
     check("the page has a repository field", hasattr(page, "repo"))
-    check("the page has the five tabs",
+    check("the page has the six tabs",
           [page.tabs.tabText(i) for i in range(page.tabs.count())]
-          == ["Files", "Branches", "Tags", "Collaborators", "Webhooks"],
+          == ["Files", "Branches", "Tags", "Collaborators", "Webhooks", "Local"],
           str([page.tabs.tabText(i) for i in range(page.tabs.count())]))
+    check("the Local tab is reachable", isinstance(page.local, LocalTab))
 
     # Offline: nothing resolves, but the page must not raise while doing it.
     page.repo = repo
@@ -168,6 +170,104 @@ def test_page(repo: str) -> None:
     check("permissions cover the API's levels",
           set(PERMISSIONS.values()) == {"read", "triage", "write", "maintain", "admin"},
           str(sorted(PERMISSIONS.values())))
+
+    # --- the Local tab, rendered directly: the worker plumbing is the same
+    # Task class every other page uses, so what needs asserting here is the
+    # three-state display and the values it puts in the tables.
+    import tempfile
+
+    from app.core.git import Commit, FileChange, GitStatus
+    from app.core.workspace import Workspace
+
+    local = page.local
+    check("the Local tab starts with none of its three states shown",
+          local.panel.isHidden() and local.chooser.isHidden() and local.missing.isHidden(),
+          f"panel={local.panel.isHidden()} chooser={local.chooser.isHidden()} "
+          f"missing={local.missing.isHidden()}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        workspaces = Workspace(ctx.config)
+        workspaces.attach(repo, tmp)
+        local.set_repo(repo)
+        check("with a working tree attached the chooser can be skipped",
+              local.workspace.path_for(repo) == Path(tmp).resolve(),
+              str(local.workspace.path_for(repo)))
+
+        status = GitStatus(branch="main", upstream="origin/main", ahead=2, behind=1)
+        status.unstaged.append(FileChange(path="README.md", status="M"))
+        status.untracked.append(FileChange(path="notes.txt", status="?"))
+        local._render_state(
+            {
+                "kind": "ok",
+                "path": Path(tmp),
+                "status": status,
+                "commits": [
+                    Commit(sha="a" * 40, author="octocat",
+                           date="2026-01-01T00:00:00Z", subject="first commit")
+                ],
+            }
+        )
+        check("the branch and upstream are shown",
+              "main" in local.branch_label.text()
+              and "origin/main" in local.branch_label.text(),
+              local.branch_label.text())
+        check("ahead and behind are shown",
+              "2 ahead" in local.sync_label.text()
+              and "1 behind" in local.sync_label.text(),
+              local.sync_label.text())
+        check("the change count is shown", "2 change" in local.clean_label.text(),
+              local.clean_label.text())
+        check("the commit table is filled", local.commits.rowCount() == 1,
+              str(local.commits.rowCount()))
+        check("a commit shows a short sha", local.commits.item(0, 0).text() == "a" * 7,
+              local.commits.item(0, 0).text())
+        check("the changes table is filled", local.changes.rowCount() == 2,
+              str(local.changes.rowCount()))
+        check("an untracked file is named untracked",
+              local.changes.item(1, 2).text() == "untracked",
+              local.changes.item(1, 2).text())
+
+        detached = GitStatus(detached=True)
+        local._render_state(
+            {"kind": "ok", "path": Path(tmp), "status": detached, "commits": []}
+        )
+        check("a detached HEAD is named, not shown as a blank branch",
+              "detached" in local.branch_label.text().lower(),
+              local.branch_label.text())
+        check("a detached HEAD says there is no upstream",
+              "no upstream" in local.branch_label.text(), local.branch_label.text())
+
+        # --- the whole path once, with a real repository: read_state on a
+        # worker, the signal delivered, the panel rendered from what git said.
+        # The fabricated state above tests the renderer; this tests the wiring.
+        import subprocess as _sp
+
+        real = Path(tmp) / "real"
+        real.mkdir()
+        (real / "README.md").write_text("# real\n", encoding="utf-8")
+        _sp.run(["git", "init", "-q", "-b", "main"], cwd=str(real), check=True)
+        _sp.run(["git", "add", "."], cwd=str(real), check=True)
+        _sp.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+             "commit", "-q", "-m", "the real first commit"],
+            cwd=str(real), check=True,
+        )
+        local.workspace.attach(repo, real)
+        local.set_repo(repo)
+        local.refresh()
+        _settle(app)
+        check("a real working tree is read over the worker",
+              "main" in local.branch_label.text(), local.branch_label.text())
+        check("a real commit reaches the table", local.commits.rowCount() == 1,
+              str(local.commits.rowCount()))
+        check("a clean real tree says clean",
+              "clean" in local.clean_label.text().lower(), local.clean_label.text())
+        check("a real tree with no upstream says so",
+              "no upstream" in local.branch_label.text(), local.branch_label.text())
+
+        local.workspace.detach(repo)
+        local.refresh()
+        check("detaching removes the registration", local.workspace.path_for(repo) is None)
 
     from _bootstrap import destroy
 

@@ -146,6 +146,11 @@ class Settings:
     last_page: int = 0
     last_repo: str = ""
 
+    #: Local clones, keyed by "owner/name" and holding an absolute path. One
+    #: entry per repository, whether it was cloned here or attached, because
+    #: downstream there is no difference between the two.
+    local_repos: dict[str, str] = field(default_factory=dict)
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -172,7 +177,18 @@ class Settings:
             if not hasattr(defaults, key):
                 continue
             try:
-                if key == "readme_sections":
+                if key == "local_repos":
+                    # Anything that is not a name-to-path mapping is dropped
+                    # rather than repaired: a half-understood registry would
+                    # point the Local tab at a folder that is not a clone.
+                    if not isinstance(value, dict):
+                        continue
+                    value = {
+                        str(name): str(path)
+                        for name, path in value.items()
+                        if name and path
+                    }
+                elif key == "readme_sections":
                     value = [str(item) for item in (value or [])] or list(
                         defaults.readme_sections
                     )
