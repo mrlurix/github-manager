@@ -291,6 +291,32 @@ class RepoAdminPage(Page):
         layout.addWidget(self.commit_row)
         self.commit_row.hide()
 
+        self.local_branch_row = QWidget()
+        branch_layout = QHBoxLayout(self.local_branch_row)
+        branch_layout.setContentsMargins(0, 0, 0, 0)
+        branch_layout.setSpacing(8)
+        self.local_branch = QComboBox()
+        self.local_branch.setMinimumWidth(160)
+        branch_layout.addWidget(self.local_branch)
+        branch_layout.addWidget(button("Switch", variant="ghost",
+                                       on_click=self.switch_local_branch))
+        self.new_local_branch = QLineEdit()
+        self.new_local_branch.setPlaceholderText("New local branch")
+        branch_layout.addWidget(self.new_local_branch, 1)
+        branch_layout.addWidget(button("Create", variant="ghost",
+                                       on_click=self.create_local_branch))
+        self.local_stashes = QComboBox()
+        self.local_stashes.setMinimumWidth(160)
+        branch_layout.addWidget(self.local_stashes)
+        branch_layout.addWidget(button("Stash", variant="ghost",
+                                       on_click=self.stash_local))
+        branch_layout.addWidget(button("Pop", variant="ghost",
+                                       on_click=self.pop_local_stash))
+        branch_layout.addWidget(button("Drop", variant="danger",
+                                       on_click=self.drop_local_stash))
+        layout.addWidget(self.local_branch_row)
+        self.local_branch_row.hide()
+
         self.local_setup = Card(
             "No working tree", "Set up a clone on the Local tab first."
         )
@@ -336,6 +362,7 @@ class RepoAdminPage(Page):
         self.github_bar.setVisible(github)
         self.local_bar.setVisible(not github)
         self.commit_row.setVisible(not github)
+        self.local_branch_row.setVisible(not github)
         self.file_detail.setVisible(github or self.workspace_path() is not None)
         self.local_setup.setVisible(not github and self.workspace_path() is None)
         self.file_filter.setVisible(github)
@@ -349,6 +376,8 @@ class RepoAdminPage(Page):
         self.local_diff_visible = False
         if self.repo:
             self._load_files()
+            if not github:
+                self._load_local_branches()
 
     def workspace_path(self) -> Path | None:
         if not self.repo:
@@ -503,6 +532,151 @@ class RepoAdminPage(Page):
         self.local_files = files
         self._render_files()
         self.status.setText(f"{len(files)} local file(s)")
+
+    def _load_local_branches(self) -> None:
+        repo = self._local_repo()
+        if repo is None:
+            return
+
+        def task() -> tuple[str, list[str]]:
+            return repo.branches()
+
+        def done(result: tuple[str, list[str]]) -> None:
+            current, names = result
+            self.local_branch.blockSignals(True)
+            self.local_branch.clear()
+            self.local_branch.addItems(names)
+            if current in names:
+                self.local_branch.setCurrentText(current)
+            self.local_branch.blockSignals(False)
+
+        def load_stashes(_result: tuple[str, list[str]]) -> None:
+            stash_repo = self._local_repo()
+            if stash_repo is None:
+                return
+            workers.run(
+                "admin-local-stashes",
+                lambda: stash_repo.stashes(),
+                on_result=lambda items: (
+                    self.local_stashes.clear(),
+                    self.local_stashes.addItems(items),
+                ),
+                on_error=lambda message: self.notify(message, "error"),
+            )
+
+        workers.run(
+            "admin-local-branches",
+            task,
+            on_result=lambda result: (done(result), load_stashes(result)),
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def switch_local_branch(self) -> None:
+        repo = self._local_repo()
+        name = self.local_branch.currentText().strip()
+        if repo is None or not name:
+            return
+
+        def task() -> str:
+            return repo.checkout(name)
+
+        workers.run(
+            "admin-local-checkout",
+            task,
+            on_result=lambda _output: (
+                self.notify(f"Switched to {name}.", "success"),
+                self._load_files(),
+                self._load_local_branches(),
+                self.local.refresh(),
+            ),
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def create_local_branch(self) -> None:
+        repo = self._local_repo()
+        name = self.new_local_branch.text().strip()
+        if repo is None or not name:
+            self.notify("Enter a branch name.", "warning")
+            return
+
+        def task() -> str:
+            return repo.create_branch(name)
+
+        workers.run(
+            "admin-local-branch-create",
+            task,
+            on_result=lambda _output: (
+                self.new_local_branch.clear(),
+                self.notify(f"Created {name}.", "success"),
+                self._load_local_branches(),
+            ),
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def stash_local(self) -> None:
+        repo = self._local_repo()
+        if repo is None:
+            return
+
+        def task() -> str:
+            return repo.stash("GitHub Manager")
+
+        workers.run(
+            "admin-local-stash",
+            task,
+            on_result=lambda _output: (
+                self.notify("Stashed.", "success"),
+                self._load_files(),
+                self._load_local_branches(),
+            ),
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def pop_local_stash(self) -> None:
+        repo = self._local_repo()
+        if repo is None or self.local_stashes.currentIndex() < 0:
+            self.notify("There is no stash to pop.", "warning")
+            return
+        index = self.local_stashes.currentIndex()
+
+        def task() -> str:
+            return repo.stash_pop(index)
+
+        workers.run(
+            "admin-local-stash-pop",
+            task,
+            on_result=lambda _output: (
+                self.notify("Stash applied.", "success"),
+                self._load_files(),
+                self._load_local_branches(),
+            ),
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def drop_local_stash(self) -> None:
+        repo = self._local_repo()
+        if repo is None or self.local_stashes.currentIndex() < 0:
+            self.notify("There is no stash to drop.", "warning")
+            return
+        if not confirm(
+            self, "Drop stash", "Delete this stash permanently?",
+            accept_text="Drop", danger=True,
+        ):
+            return
+        index = self.local_stashes.currentIndex()
+
+        def task() -> str:
+            return repo.stash_drop(index)
+
+        workers.run(
+            "admin-local-stash-drop",
+            task,
+            on_result=lambda _output: (
+                self.notify("Stash dropped.", "success"),
+                self._load_local_branches(),
+            ),
+            on_error=lambda message: self.notify(message, "error"),
+        )
 
     def _render_files(self) -> None:
         if self.file_source == "local":

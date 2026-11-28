@@ -184,6 +184,13 @@ def test_page(repo: str) -> None:
         check("Files has an amend option", hasattr(page, "amend_check"))
         check("Files has a push-after-commit option", hasattr(page, "push_after_check"))
 
+        for name in (
+            "local_branch", "new_local_branch", "local_stashes",
+            "switch_local_branch", "create_local_branch", "stash_local",
+            "pop_local_stash", "drop_local_stash",
+        ):
+            check(f"Files local mode has {name}", hasattr(page, name))
+
         if Git.locate() is not None:
             page._on_local_document(page._local_repo().read_file("README.md"))
             target = None
