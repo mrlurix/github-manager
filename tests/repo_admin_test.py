@@ -179,6 +179,34 @@ def test_page(repo: str) -> None:
         check("a local document loads into the editor", page.detail_body.toPlainText() == "hello\n")
         check("a text document is editable", not page.detail_body.isReadOnly())
         check("the local git runner is available", isinstance(page._local_repo(), object) if Git.locate() else True)
+
+        check("Files has a commit message field", hasattr(page, "commit_message"))
+        check("Files has an amend option", hasattr(page, "amend_check"))
+        check("Files has a push-after-commit option", hasattr(page, "push_after_check"))
+
+        if Git.locate() is not None:
+            page._on_local_document(page._local_repo().read_file("README.md"))
+            target = None
+            for i in range(page.file_tree.topLevelItemCount()):
+                candidate = page.file_tree.topLevelItem(i)
+                if candidate.data(0, Qt.ItemDataRole.UserRole) == "README.md":
+                    target = candidate
+            if target is not None:
+                page.file_tree.setCurrentItem(target)
+            page.detail_body.setPlainText("hello committed\n")
+            page.save_local_file()
+            _settle(app)
+            for i in range(page.file_tree.topLevelItemCount()):
+                candidate = page.file_tree.topLevelItem(i)
+                if candidate.data(0, Qt.ItemDataRole.UserRole) == "README.md":
+                    page.file_tree.setCurrentItem(candidate)
+            page.stage_local(True)
+            _settle(app)
+            page.commit_message.setText("edit from Files")
+            page.commit_local()
+            _settle(app)
+            check("a local commit reaches the log from the UI",
+                  any(c.subject == "edit from Files" for c in page._local_repo().log(5)))
         _settle(app)
 
     page._on_tags([

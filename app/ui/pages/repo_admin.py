@@ -275,6 +275,22 @@ class RepoAdminPage(Page):
         local.addStretch(1)
         layout.addWidget(self.local_bar)
 
+        self.commit_row = QWidget()
+        commit_layout = QHBoxLayout(self.commit_row)
+        commit_layout.setContentsMargins(0, 0, 0, 0)
+        commit_layout.setSpacing(8)
+        self.commit_message = QLineEdit()
+        self.commit_message.setPlaceholderText("Commit message")
+        commit_layout.addWidget(self.commit_message, 1)
+        self.amend_check = QCheckBox("Amend")
+        self.push_after_check = QCheckBox("Push after commit")
+        commit_layout.addWidget(self.amend_check)
+        commit_layout.addWidget(self.push_after_check)
+        commit_layout.addWidget(button("Commit", variant="primary", icon="check",
+                                       on_click=self.commit_local))
+        layout.addWidget(self.commit_row)
+        self.commit_row.hide()
+
         self.local_setup = Card(
             "No working tree", "Set up a clone on the Local tab first."
         )
@@ -319,6 +335,7 @@ class RepoAdminPage(Page):
         github = self.file_source == "github"
         self.github_bar.setVisible(github)
         self.local_bar.setVisible(not github)
+        self.commit_row.setVisible(not github)
         self.file_detail.setVisible(github or self.workspace_path() is not None)
         self.local_setup.setVisible(not github and self.workspace_path() is None)
         self.file_filter.setVisible(github)
@@ -341,12 +358,100 @@ class RepoAdminPage(Page):
     def goto_local_tab(self) -> None:
         self.tabs.setCurrentIndex(self.tabs.count() - 1)
 
-    # The buttons are created before the later tasks add their real handlers.
+    def _selected_local_path(self) -> str:
+        item = self.file_tree.currentItem()
+        return str(item.data(0, Qt.ItemDataRole.UserRole) or "") if item else ""
+
     def stage_local(self, stage: bool) -> None:
-        self.notify("Local staging is not ready yet.", "warning")
+        path = self._selected_local_path()
+        repo = self._local_repo()
+        if not path or repo is None:
+            self.notify("Choose a file first.", "warning")
+            return
+
+        def task() -> str:
+            return repo.stage([path]) if stage else repo.unstage([path])
+
+        workers.run(
+            "admin-local-stage",
+            task,
+            on_result=lambda _output: (
+                self.notify("Staged." if stage else "Unstaged.", "success"),
+                self._load_files(),
+            ),
+            on_error=lambda message: self.notify(message, "error"),
+        )
 
     def discard_local_file(self) -> None:
-        self.notify("Local discard is not ready yet.", "warning")
+        path = self._selected_local_path()
+        repo = self._local_repo()
+        if not path or repo is None:
+            self.notify("Choose a file first.", "warning")
+            return
+        if not confirm(
+            self,
+            "Discard changes",
+            f"Discard all local changes to {path}?",
+            accept_text="Discard",
+            danger=True,
+        ):
+            return
+
+        def task() -> str:
+            return repo.discard(path)
+
+        workers.run(
+            "admin-local-discard",
+            task,
+            on_result=lambda _output: (
+                self.notify("Discarded.", "success"),
+                self._load_files(),
+                self._open_local_file(path),
+            ),
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def commit_local(self) -> None:
+        repo = self._local_repo()
+        if repo is None:
+            return
+        message = self.commit_message.text().strip()
+        if not message:
+            self.notify("A commit message is required.", "warning")
+            return
+        amend = self.amend_check.isChecked()
+        if amend and not confirm(
+            self,
+            "Amend the last commit",
+            "Amending rewrites the last commit. Continue?",
+            accept_text="Amend",
+            danger=True,
+        ):
+            return
+        push = self.push_after_check.isChecked()
+
+        def push_then_finish(output: str) -> str:
+            repo.push()
+            return output
+
+        def finish(_output: str) -> None:
+            self.commit_message.clear()
+            self.amend_check.setChecked(False)
+            self.notify("Committed.", "success")
+            self._load_files()
+            self.local.refresh()
+
+        work = (
+            (lambda: push_then_finish(repo.commit(message, amend=amend)))
+            if push
+            else (lambda: repo.commit(message, amend=amend))
+        )
+        workers.run(
+            "admin-local-commit",
+            work,
+            on_result=finish,
+            on_error=lambda message: self.notify(message, "error"),
+        )
 
     def _load_files(self) -> None:
         if self.file_source == "local":
