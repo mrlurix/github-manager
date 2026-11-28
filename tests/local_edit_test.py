@@ -218,9 +218,67 @@ def test_edit_git_operations() -> None:
             check("a diff path is validated", False)
 
 
+def test_branch_stash_fetch() -> None:
+    from app.core.github_api import GitHubError
+    from app.core.git import Git, GitError, GitRepo
+
+    git = Git.locate()
+    if git is None:
+        check("git is available for branch tests", False)
+        return
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _make_repo(Path(tmp))
+        repo = GitRepo(root, git)
+
+        current, branches = repo.branches()
+        check("the current branch is reported", current == "main", current)
+        check("the branch list contains main", "main" in branches, str(branches))
+
+        repo.create_branch("feature/local")
+        current, branches = repo.branches()
+        check("a branch can be created", "feature/local" in branches, str(branches))
+
+        try:
+            repo.create_branch("bad..name")
+        except (GitHubError, GitError):
+            check("an invalid branch name is refused", True)
+        else:
+            check("an invalid branch name is refused", False)
+
+        repo.checkout("main")
+        check("a clean branch can be checked out", repo.status().branch == "main", repo.status().branch)
+
+        (root / "README.md").write_bytes(b"stashed\n")
+        repo.stash("smoke")
+        check("stash cleans the tree", repo.status().clean)
+        check("the stash is listed", any("smoke" in item for item in repo.stashes()), str(repo.stashes()))
+
+        repo.stash_pop(0)
+        check("stash pop restores the change", (root / "README.md").read_text(encoding="utf-8") == "stashed\n")
+        check("stash pop removes the stash", repo.stashes() == [], str(repo.stashes()))
+
+        (root / "README.md").write_bytes(b"second stash\n")
+        repo.stash("drop me")
+        repo.stash_drop(0)
+        check("stash drop removes the stash", repo.stashes() == [], str(repo.stashes()))
+
+        _git(root, "checkout", "-q", "-b", "dirty")
+        (root / "README.md").write_bytes(b"dirty\n")
+        try:
+            repo.checkout("main")
+        except GitError:
+            check("checkout with changes is refused", True)
+        else:
+            check("checkout with changes is refused", False)
+
+        check("fetch runs without a remote", isinstance(repo.fetch(), str))
+
+
 def main() -> None:
     test_local_files()
     test_edit_git_operations()
+    test_branch_stash_fetch()
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     raise SystemExit(1 if FAILED else 0)
 

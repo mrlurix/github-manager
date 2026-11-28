@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .github_api import validate_branch_name
 from .local_files import LocalFile, LocalFileError, LocalFiles, TextDocument
 
 #: The variable the credential helper reads. Set on the child only.
@@ -453,6 +454,53 @@ class GitRepo:
         if amend:
             args.append("--amend")
         return self.git.run(args, cwd=self.path, timeout=120)
+
+    def branches(self) -> tuple[str, list[str]]:
+        status = self.status()
+        current = "(detached HEAD)" if status.detached else (status.branch or "(no branch)")
+        raw = self.git.run(["branch", "--format=%(refname:short)"], cwd=self.path, timeout=30)
+        names = [line.strip() for line in raw.splitlines() if line.strip()]
+        return current, names
+
+    def create_branch(self, name: str) -> str:
+        checked = validate_branch_name(name)
+        return self.git.run(["branch", checked], cwd=self.path, timeout=60)
+
+    def checkout(self, name: str) -> str:
+        checked = validate_branch_name(name)
+        if not self.status().clean:
+            raise GitError(
+                "The working tree has changes. Commit or stash them before switching branches."
+            )
+        return self.git.run(["checkout", checked], cwd=self.path, timeout=60)
+
+    def stash(self, message: str = "") -> str:
+        args = ["stash", "push"]
+        if message:
+            args += ["-m", message]
+        return self.git.run(args, cwd=self.path, timeout=60)
+
+    def stashes(self) -> list[str]:
+        try:
+            raw = self.git.run(["stash", "list"], cwd=self.path, timeout=30)
+        except GitError:
+            return []
+        return [line for line in raw.splitlines() if line.strip()]
+
+    def stash_pop(self, index: int = 0) -> str:
+        ref = f"stash@{{{index}}}"
+        applied = self.git.run(["stash", "apply", ref], cwd=self.path, timeout=60)
+        self.git.run(["stash", "drop", ref], cwd=self.path, timeout=60)
+        return applied
+
+    def stash_drop(self, index: int = 0) -> str:
+        ref = f"stash@{{{index}}}"
+        return self.git.run(["stash", "drop", ref], cwd=self.path, timeout=60)
+
+    def fetch(self) -> str:
+        return self.git.run(
+            ["fetch", "--prune"], cwd=self.path, token=self.token, timeout=600
+        )
 
     def pull(self) -> str:
         """Fast-forward only.
