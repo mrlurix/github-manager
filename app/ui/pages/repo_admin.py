@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.git import GitRepo
 from ...core.local_files import TextDocument
 from .. import workers
 from ..dialogs import ask_save_discard_cancel, confirm
@@ -305,6 +306,7 @@ class RepoAdminPage(Page):
         split.addWidget(self.file_detail)
 
         self.file_tree.currentItemChanged.connect(self._on_file_selected)
+        self.detail_body.textChanged.connect(self._mark_local_dirty)
         layout.addWidget(split, 1)
         self.tabs.addTab(page, "Files")
 
@@ -340,12 +342,6 @@ class RepoAdminPage(Page):
         self.tabs.setCurrentIndex(self.tabs.count() - 1)
 
     # The buttons are created before the later tasks add their real handlers.
-    def save_local_file(self, on_done: object = None) -> None:
-        self.notify("Local editing is not ready yet.", "warning")
-
-    def toggle_local_diff(self) -> None:
-        self.notify("Local diff is not ready yet.", "warning")
-
     def stage_local(self, stage: bool) -> None:
         self.notify("Local staging is not ready yet.", "warning")
 
@@ -353,6 +349,9 @@ class RepoAdminPage(Page):
         self.notify("Local discard is not ready yet.", "warning")
 
     def _load_files(self) -> None:
+        if self.file_source == "local":
+            self._load_local_files()
+            return
         workers.run(
             "admin-files",
             lambda: self.ctx.github.list_files(self.repo, self.branch),
@@ -365,11 +364,78 @@ class RepoAdminPage(Page):
         self._render_files()
         self.status.setText(f"{len(files)} file(s) on {self.branch or 'the default branch'}")
 
+    def _local_repo(self) -> GitRepo | None:
+        path = self.workspace_path()
+        if path is None or self.local.git is None:
+            return None
+        return GitRepo(path, self.local.git, token=self.ctx.token)
+
+    def _load_local_files(self) -> None:
+        repo = self._local_repo()
+        if repo is None:
+            self._on_local_files([])
+            return
+
+        def task() -> list[dict[str, object]]:
+            return [
+                {
+                    "path": item.path,
+                    "size": item.size,
+                    "exists": item.exists,
+                    "binary": item.binary,
+                }
+                for item in repo.files()
+            ]
+
+        workers.run(
+            "admin-local-files",
+            task,
+            on_result=self._on_local_files,
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def _on_local_files(self, files: list[dict[str, object]]) -> None:
+        self.local_files = files
+        self._render_files()
+        self.status.setText(f"{len(files)} local file(s)")
+
     def _render_files(self) -> None:
+        if self.file_source == "local":
+            self._render_local_files()
+            return
         needle = self.file_filter.text().strip().lower()
         self.file_tree.clear()
         folders: dict[str, QTreeWidgetItem] = {}
         for entry in self.files:
+            path = str(entry.get("path") or "")
+            if needle and needle not in path.lower():
+                continue
+            parts = path.split("/")
+            parent: QTreeWidgetItem | None = None
+            prefix = ""
+            for part in parts[:-1]:
+                prefix = f"{prefix}/{part}" if prefix else part
+                node = folders.get(prefix)
+                if node is None:
+                    node = QTreeWidgetItem([part, ""])
+                    (parent.addChild(node) if parent else self.file_tree.addTopLevelItem(node))
+                    folders[prefix] = node
+                parent = node
+            size = int(entry.get("size") or 0)
+            item = QTreeWidgetItem([parts[-1], _human(size)])
+            item.setData(0, Qt.ItemDataRole.UserRole, path)
+            item.setToolTip(0, path)
+            if parent:
+                parent.addChild(item)
+            else:
+                self.file_tree.addTopLevelItem(item)
+        self.file_tree.expandToDepth(1)
+
+    def _render_local_files(self) -> None:
+        needle = self.file_filter.text().strip().lower()
+        self.file_tree.clear()
+        folders: dict[str, QTreeWidgetItem] = {}
+        for entry in self.local_files:
             path = str(entry.get("path") or "")
             if needle and needle not in path.lower():
                 continue
@@ -402,6 +468,9 @@ class RepoAdminPage(Page):
         path = current.data(0, Qt.ItemDataRole.UserRole)
         if not path:
             return
+        if self.file_source == "local":
+            self._open_local_file(str(path))
+            return
         entry = next((f for f in self.files if f.get("path") == path), None)
         if entry is None:
             return
@@ -411,6 +480,112 @@ class RepoAdminPage(Page):
             "admin-file-read",
             lambda: self.ctx.github.get_file(self.repo, path, self.branch),
             on_result=lambda text: self.detail_body.setPlainText(text or ""),
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def _mark_local_dirty(self) -> None:
+        if self.file_source == "local" and self.local_document is not None:
+            if not self.detail_body.isReadOnly():
+                self.local_dirty = True
+
+    def _guard_dirty(self, next_action: object) -> bool:
+        if not self.local_dirty:
+            return True
+        answer = ask_save_discard_cancel(
+            self, "Unsaved changes", "This file has unsaved changes."
+        )
+        if answer == "cancel":
+            return False
+        if answer == "save":
+            self.save_local_file(on_done=next_action)
+            return False
+        self.local_dirty = False
+        return True
+
+    def _open_local_file(self, path: str) -> None:
+        if not self._guard_dirty(lambda: self._open_local_file(path)):
+            return
+        repo = self._local_repo()
+        if repo is None:
+            return
+        entry = next((f for f in self.local_files if f.get("path") == path), None)
+        self.detail_path.setText(path)
+        self.detail_size.setText(_human(int(entry.get("size") or 0)) if entry else "")
+
+        def task() -> TextDocument:
+            return repo.read_file(path)
+
+        workers.run(
+            "admin-local-read",
+            task,
+            on_result=self._on_local_document,
+            on_error=lambda message: self._show_local_file_error(path, message),
+        )
+
+    def _on_local_document(self, document: TextDocument) -> None:
+        self.local_document = document
+        self.local_diff_visible = False
+        self.detail_body.blockSignals(True)
+        self.detail_body.setPlainText(document.text)
+        self.detail_body.setReadOnly(False)
+        self.detail_body.blockSignals(False)
+        self.local_dirty = False
+
+    def _show_local_file_error(self, path: str, message: str) -> None:
+        self.local_document = None
+        self.detail_body.setPlainText(message)
+        self.detail_body.setReadOnly(True)
+        self.notify(message, "warning")
+
+    def save_local_file(self, on_done: object = None) -> None:
+        document = self.local_document
+        repo = self._local_repo()
+        if document is None or repo is None:
+            return
+        text = self.detail_body.toPlainText()
+
+        def task() -> TextDocument:
+            return repo.write_file(
+                document.path, text, document.encoding, document.digest
+            )
+
+        def done(written: TextDocument) -> None:
+            self._on_local_document(written)
+            self.notify("Saved.", "success")
+            if callable(on_done):
+                on_done()
+            self._load_files()
+
+        workers.run(
+            "admin-local-save",
+            task,
+            on_result=done,
+            on_error=lambda message: self.notify(message, "error"),
+        )
+
+    def toggle_local_diff(self) -> None:
+        repo = self._local_repo()
+        document = self.local_document
+        if repo is None or document is None:
+            return
+        if self.local_diff_visible:
+            self._on_local_document(document)
+            return
+
+        def task() -> str:
+            return repo.diff(document.path)
+
+        def done(diff: str) -> None:
+            self.local_diff_visible = True
+            self.detail_body.blockSignals(True)
+            self.detail_body.setPlainText(diff or "No changes.")
+            self.detail_body.setReadOnly(True)
+            self.detail_body.blockSignals(False)
+
+        workers.run(
+            "admin-local-diff",
+            task,
+            on_result=done,
             on_error=lambda message: self.notify(message, "error"),
         )
 

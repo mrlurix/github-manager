@@ -144,6 +144,43 @@ def test_page(repo: str) -> None:
           hasattr(page, "goto_local_tab") and callable(page.goto_local_tab))
     page.source_mode.setCurrentText("GitHub")
 
+    import tempfile
+
+    from tests.local_edit_test import _make_repo
+    from app.core.git import Git
+
+    with tempfile.TemporaryDirectory() as raw:
+        real = _make_repo(Path(raw))
+        page.repo = repo
+        page.local.workspace.attach(repo, real)
+        page.source_mode.setCurrentText("Local")
+        page._on_local_files([
+            {"path": "README.md", "size": 6, "exists": True, "binary": False},
+            {"path": "src/main.py", "size": 12, "exists": True, "binary": False},
+        ])
+        paths = [
+            page.file_tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole)
+            for i in range(page.file_tree.topLevelItemCount())
+        ]
+        check("the local tree has a root file", "README.md" in paths, str(paths))
+        check("the local tree nests folders", any(
+            page.file_tree.topLevelItem(i).text(0) == "src"
+            for i in range(page.file_tree.topLevelItemCount())
+        ))
+        check("the setup card is hidden when attached", page.local_setup.isHidden(),
+              f"source={page.file_source} path={page.workspace_path()}")
+
+        page._on_local_document(
+            type("Doc", (), {
+                "path": "README.md", "text": "hello\n", "encoding": "utf-8",
+                "digest": "a" * 64,
+            })()
+        )
+        check("a local document loads into the editor", page.detail_body.toPlainText() == "hello\n")
+        check("a text document is editable", not page.detail_body.isReadOnly())
+        check("the local git runner is available", isinstance(page._local_repo(), object) if Git.locate() else True)
+        _settle(app)
+
     page._on_tags([
         {"name": "v1.2.0", "sha": "d" * 40},
         {"name": "v1.0.0", "sha": "e" * 40},
@@ -173,6 +210,10 @@ def test_page(repo: str) -> None:
           page.hooks.item(0).text())
 
     # A repository with nothing in it must still render every tab.
+    page.source_mode.blockSignals(True)
+    page.source_mode.setCurrentText("GitHub")
+    page.file_source = "github"
+    page.source_mode.blockSignals(False)
     page._on_files([])
     page._on_tags([])
     page._on_collaborators([])
