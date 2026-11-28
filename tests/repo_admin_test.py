@@ -326,6 +326,8 @@ def test_page(repo: str) -> None:
               local.branch_label.text())
         check("a detached HEAD says there is no upstream",
               "no upstream" in local.branch_label.text(), local.branch_label.text())
+        check("the Local tab has a Fetch button", hasattr(local, "fetch_btn"))
+        check("the Local tab shows a stash count", hasattr(local, "stash_count_label"))
 
         # --- the whole path once, with a real repository: read_state on a
         # worker, the signal delivered, the panel rendered from what git said.

@@ -56,6 +56,7 @@ def read_state(path: Path, git: Git, token: str) -> dict[str, Any]:
             "path": path,
             "status": repository.status(),
             "commits": repository.log(50),
+            "stashes": repository.stashes(),
         }
     except (GitError, GitNotFound) as exc:
         # GitNotFound is not a GitError: it is the executable disappearing
@@ -146,6 +147,7 @@ class LocalTab(QWidget):
         self.branch_label = label("", "h3")
         self.sync_label = label("", "dim")
         self.clean_label = label("", "faint")
+        self.stash_count_label = label("", "faint")
         self.path_label = label("", "mono")
         self.path_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -153,15 +155,18 @@ class LocalTab(QWidget):
         self.status_card.body.addWidget(self.branch_label)
         self.status_card.body.addWidget(self.sync_label)
         self.status_card.body.addWidget(self.clean_label)
+        self.status_card.body.addWidget(self.stash_count_label)
         self.status_card.body.addWidget(self.path_label)
 
         actions = QHBoxLayout()
         actions.setSpacing(8)
         self.pull_btn = button("Pull", variant="primary", icon="download", on_click=self.pull)
         self.push_btn = button("Push", variant="ghost", icon="upload", on_click=self.push)
+        self.fetch_btn = button("Fetch", variant="ghost", icon="refresh", on_click=self.fetch)
         self.detach_btn = button("Detach", variant="ghost", icon="x", on_click=self.detach)
         actions.addWidget(self.pull_btn)
         actions.addWidget(self.push_btn)
+        actions.addWidget(self.fetch_btn)
         actions.addStretch(1)
         actions.addWidget(self.detach_btn)
         self.status_card.body.addLayout(actions)
@@ -289,6 +294,11 @@ class LocalTab(QWidget):
         else:
             self.clean_label.setText(f"{len(status.changes)} change(s)")
 
+        stashes = state.get("stashes") or []
+        self.stash_count_label.setText(
+            f"{len(stashes)} stash(es)" if stashes else "No stashes"
+        )
+
         commits = state.get("commits") or []
         self.commits.setRowCount(len(commits))
         for row, commit in enumerate(commits):
@@ -318,6 +328,7 @@ class LocalTab(QWidget):
             self.attach_btn,
             self.pull_btn,
             self.push_btn,
+            self.fetch_btn,
             self.detach_btn,
         ):
             widget.setEnabled(not active)
@@ -390,6 +401,9 @@ class LocalTab(QWidget):
 
     def push(self) -> None:
         self._run("push", "Pushing…", lambda repo: repo.push(), "Pushed.")
+
+    def fetch(self) -> None:
+        self._run("fetch", "Fetching…", lambda repo: repo.fetch(), "Fetched.")
 
     def _run(self, name: str, busy: str, work: Any, done: str) -> None:
         path = self.workspace.path_for(self.repo)
