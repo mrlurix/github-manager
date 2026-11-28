@@ -79,6 +79,13 @@ bundling a copy: worktrees, submodules, your credential helper and every
 configuration edge case then behave exactly as they do in your terminal. Every
 other page talks to the GitHub API and works without git.
 
+### Can I edit files locally?
+
+Yes. Open a repository, go to **Files**, choose **Local**, and edit a text file.
+Use **Save**, **Diff**, **Stage** and **Commit** there. Binary files and unknown
+encodings stay read-only, and there is no file-size limit for text. Merge,
+rebase and conflict resolution are still terminal operations.
+
 ### Does it work offline?
 
 Only with a local model. The GitHub side needs a network because nothing from

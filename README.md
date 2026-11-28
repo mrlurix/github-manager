@@ -15,7 +15,7 @@ will only ever talk about GitHub.
   <a href="https://github.com/mrlurix/github-manager/releases/latest">
     <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-0078D4">
   </a>
-  <img alt="Version" src="https://img.shields.io/badge/version-1.8.0-0078D4">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.9.0-0078D4">
   <img alt="Licence" src="https://img.shields.io/badge/licence-MIT-0078D4">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-34A853">
 </p>
@@ -86,8 +86,11 @@ Your token never reaches a command line or `.git/config`: git reads it from the
 child process's environment through a credential helper that names the variable
 rather than the value.
 
-Editing, diff, staging and committing are not in this release. They are the next
-wave.
+The **Files** tab has a **Local** mode: edit a text file, see git's own diff,
+stage or unstage it, commit (or amend), switch or create a branch, stash changes,
+and push after committing. Binary files and files whose encoding the app cannot
+identify are shown read-only. Large text files are read and written on a worker
+thread; there is no size cap.
 
 ### Repositories, Issues & PRs, Releases & commits
 
@@ -306,11 +309,11 @@ would otherwise fail at launch with no build-time clue.
 python tests\run_all_tests.py
 ```
 
-Thirteen suites, over 1,300 checks, no network access required. Both the
+Fourteen suites, over 1,450 checks, no network access required. Both the
 GitHub API and the AI provider are stubbed, so nothing touches your account.
-The git suite is different: it builds real repositories in a temporary folder
-with the git on this machine, because the thing most likely to break is our
-reading of git's output, not our logic.
+The git and local-edit suites are different: they build real repositories in a
+temporary folder with the git on this machine, because the thing most likely to
+break is our reading of git's output, not our logic.
 
 `tests\mock_github_server.py` is a real HTTP server that speaks the GitHub REST
 API: it paginates with a genuine `Link: rel="next"`, returns base64 content,
@@ -356,7 +359,7 @@ app/
     pages/                  welcome, dashboard, readme, repositories,
                             repo_admin, issues, releases, assistant,
                             account, settings
-tests/                      thirteen suites + a mock GitHub server
+tests/                      fourteen suites + a mock GitHub server
 docs_src/                   documentation site source
 tools/                      build_docs, make_logo, screenshot, verify_*
 ```

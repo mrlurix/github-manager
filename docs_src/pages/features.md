@@ -13,7 +13,7 @@ The app has ten pages. This one covers each of them.
 | Dashboard | Account overview, recent activity and shortcuts |
 | README Studio | Write and commit READMEs and the supporting files |
 | Repositories | Full management of your repositories |
-| Repository | What is inside one repository: files, branches, tags, collaborators, webhooks, and the local working tree |
+| Repository | What is inside one repository: files, branches, tags, collaborators, webhooks, the local working tree, and a local file editor |
 | Issues & PRs | Work through issues and pull requests |
 | Releases & commits | Release notes, commit messages, branch names |
 | AI Assistant | Free-form chat, scoped strictly to GitHub |
@@ -188,8 +188,9 @@ cannot fast-forward, it says so and leaves the tree alone instead of making a
 merge commit you did not ask for. Push goes to the branch's own upstream, and
 sets it on the first push. Both report git's own output.
 
-**What it does not do yet.** Edit, diff, stage or commit. The changes list is
-read-only in this release; editing is the next wave.
+**Fetch and stashes.** **Fetch** refreshes remote-tracking refs without touching
+the working tree, so ahead/behind stays honest without a pull. The stash count
+is shown here; creating and applying stashes happens in the Files tab.
 
 **git is required.** The app runs the git installed on the machine rather than
 bundling its own, so worktrees, submodules and the rest behave exactly as they
@@ -198,6 +199,31 @@ download page; every other part of the app works without it.
 
 > Every list on this page is loaded on its own, when you switch to the tab that
 > needs it. Opening the page costs one request, not five.
+
+### Editing locally
+
+The **Files** tab has a source selector. **GitHub** is the tree on the selected
+branch, unchanged from earlier releases. **Local** is the working tree attached
+on the Local tab. If none is attached, a card offers **Set up in Local** rather
+than duplicating the clone and attach controls.
+
+In Local mode the tree and detail pane work the same way as before, with a few
+more actions:
+
+- **Save** writes the edited text atomically. A file changed outside the app
+  since it was read is not overwritten.
+- **Diff** shows git's own output for the selected file, read-only.
+- **Stage** and **Unstage** change the index for that file.
+- **Discard** asks first, then restores a tracked file or deletes an untracked one.
+- **Commit** uses the typed message. **Amend** asks first because it rewrites
+  history; **Push after commit** optionally pushes in the same step.
+- A separate branch row switches or creates local branches, and stashes, pops
+  or drops them. Switching with a dirty tree is refused until you commit or stash.
+
+Text files have no size cap; reads and writes run on a worker so a large file
+does not freeze the window. Binary files and files whose encoding the app cannot
+identify stay read-only. Unsaved edits are never discarded silently: switching
+file, branch, repository or source asks whether to save, discard or cancel.
 
 ---
 
@@ -334,5 +360,5 @@ Stated plainly, so you are not looking for it:
 - **No SSH key or API key management** — creating a token needs re-authentication in a browser, so it is deliberately left out
 - **No domain-level analytics** — GitHub traffic graphs are not shown
 - **No webhooks are created or edited** — the Repository page lists them, but a hook you add here would start firing at a server you may not control
-- **No editing or committing locally** — the Local tab shows the working tree and syncs it, but changing a file and making a commit happens in your editor and terminal for now
+- **No merge, rebase or conflict resolution** — local editing, staging and committing are here; history rewriting beyond amend stays in your terminal
 - **No offline mode for the API pages** — nothing from GitHub is cached, so the app will not show you stale repository data. The Local tab reads the real working tree, which is a checkout, not a cache

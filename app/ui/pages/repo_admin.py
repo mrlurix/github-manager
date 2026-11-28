@@ -468,7 +468,6 @@ class RepoAdminPage(Page):
             self.amend_check.setChecked(False)
             self.notify("Committed.", "success")
             self._load_files()
-            self.local.refresh()
 
         work = (
             (lambda: push_then_finish(repo.commit(message, amend=amend)))
@@ -587,7 +586,6 @@ class RepoAdminPage(Page):
                 self.notify(f"Switched to {name}.", "success"),
                 self._load_files(),
                 self._load_local_branches(),
-                self.local.refresh(),
             ),
             on_error=lambda message: self.notify(message, "error"),
         )

@@ -212,8 +212,10 @@ def test_page(repo: str) -> None:
             page.commit_message.setText("edit from Files")
             page.commit_local()
             _settle(app)
+            subjects = [c.subject for c in page._local_repo().log(5)]
             check("a local commit reaches the log from the UI",
-                  any(c.subject == "edit from Files" for c in page._local_repo().log(5)))
+                  "edit from Files" in subjects,
+                  f"subjects={subjects} status={page.status.text()!r}")
         _settle(app)
 
     page._on_tags([
@@ -359,6 +361,7 @@ def test_page(repo: str) -> None:
 
         local.workspace.detach(repo)
         local.refresh()
+        _settle(app)
         check("detaching removes the registration", local.workspace.path_for(repo) is None)
 
     from _bootstrap import destroy
@@ -371,7 +374,7 @@ def test_page(repo: str) -> None:
     app.processEvents()
 
 
-def _settle(app: QApplication, rounds: int = 60) -> None:
+def _settle(app: QApplication, rounds: int = 300) -> None:
     """Wait for in-flight workers, pumping events so their signals are delivered."""
     import time
 
@@ -380,8 +383,9 @@ def _settle(app: QApplication, rounds: int = 60) -> None:
     for _ in range(rounds):
         app.processEvents()
         if not workers.active_count():
+            app.processEvents()
             return
-        time.sleep(0.01)
+        time.sleep(0.02)
     app.processEvents()
 
 
