@@ -12,10 +12,12 @@ with the listing, so a delete or an overwrite always quotes the version it read.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -34,8 +36,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.local_files import TextDocument
 from .. import workers
-from ..dialogs import confirm
+from ..dialogs import ask_save_discard_cancel, confirm
 from ..widgets import (
     Card,
     PageHeader,
@@ -104,6 +107,11 @@ class RepoAdminPage(Page):
         self.tags: list[dict[str, Any]] = []
         self.collaborators: list[dict[str, Any]] = []
         self.webhooks: list[dict[str, Any]] = []
+        self.file_source = "github"
+        self.local_files: list[dict[str, object]] = []
+        self.local_document: TextDocument | None = None
+        self.local_dirty = False
+        self.local_diff_visible = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(26, 22, 26, 20)
@@ -223,16 +231,57 @@ class RepoAdminPage(Page):
         layout.setContentsMargins(0, 12, 0, 0)
         layout.setSpacing(10)
 
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
+        source_row = QHBoxLayout()
+        source_row.setSpacing(8)
+        source_row.addWidget(label("Source", "dim"))
+        self.source_mode = QComboBox()
+        self.source_mode.addItems(["GitHub", "Local"])
+        self.source_mode.currentIndexChanged.connect(self._on_source_changed)
+        source_row.addWidget(self.source_mode)
+        source_row.addStretch(1)
+        layout.addLayout(source_row)
+
+        self.github_bar = QWidget()
+        github = QHBoxLayout(self.github_bar)
+        github.setContentsMargins(0, 0, 0, 0)
+        github.setSpacing(8)
         self.file_filter = QLineEdit()
         self.file_filter.setPlaceholderText("Filter by path…")
         self.file_filter.textChanged.connect(self._render_files)
-        bar.addWidget(self.file_filter, 1)
-        bar.addWidget(button("Upload", variant="ghost", icon="upload", on_click=self.upload_files))
-        bar.addWidget(button("Refresh", variant="ghost", icon="refresh",
-                            on_click=lambda: self._load_files()))
-        layout.addLayout(bar)
+        github.addWidget(self.file_filter, 1)
+        github.addWidget(button("Upload", variant="ghost", icon="upload",
+                                on_click=self.upload_files))
+        github.addWidget(button("Refresh", variant="ghost", icon="refresh",
+                                on_click=lambda: self._load_files()))
+        layout.addWidget(self.github_bar)
+
+        self.local_bar = QWidget()
+        local = QHBoxLayout(self.local_bar)
+        local.setContentsMargins(0, 0, 0, 0)
+        local.setSpacing(8)
+        local.addWidget(button("Refresh", variant="ghost", icon="refresh",
+                               on_click=self._load_files))
+        local.addWidget(button("Save", variant="primary", icon="save",
+                               on_click=self.save_local_file))
+        local.addWidget(button("Diff", variant="ghost", icon="file",
+                               on_click=self.toggle_local_diff))
+        local.addWidget(button("Stage", variant="ghost", icon="plus",
+                               on_click=lambda: self.stage_local(True)))
+        local.addWidget(button("Unstage", variant="ghost", icon="x",
+                               on_click=lambda: self.stage_local(False)))
+        local.addWidget(button("Discard", variant="danger", icon="trash",
+                               on_click=self.discard_local_file))
+        local.addStretch(1)
+        layout.addWidget(self.local_bar)
+
+        self.local_setup = Card(
+            "No working tree", "Set up a clone on the Local tab first."
+        )
+        self.local_setup.body.addWidget(
+            button("Set up in Local", variant="primary", icon="folder",
+                   on_click=self.goto_local_tab)
+        )
+        layout.addWidget(self.local_setup)
 
         split = QSplitter(Qt.Orientation.Horizontal)
 
@@ -243,8 +292,8 @@ class RepoAdminPage(Page):
         self.file_tree.setAlternatingRowColors(True)
         split.addWidget(self.file_tree)
 
-        detail = Card("Selected file", "Nothing selected.")
-        detail_layout = QVBoxLayout(detail)
+        self.file_detail = Card("Selected file", "Nothing selected.")
+        detail_layout = QVBoxLayout(self.file_detail)
         self.detail_path = label("", "mono")
         self.detail_size = label("", "faint")
         self.detail_body = QPlainTextEdit()
@@ -253,11 +302,55 @@ class RepoAdminPage(Page):
         detail_layout.addWidget(self.detail_path)
         detail_layout.addWidget(self.detail_size)
         detail_layout.addWidget(self.detail_body, 1)
-        split.addWidget(detail)
+        split.addWidget(self.file_detail)
 
         self.file_tree.currentItemChanged.connect(self._on_file_selected)
         layout.addWidget(split, 1)
         self.tabs.addTab(page, "Files")
+
+        self.github_bar.show()
+        self.local_bar.hide()
+        self.local_setup.hide()
+
+    def _on_source_changed(self, _index: int) -> None:
+        self.file_source = self.source_mode.currentText().lower()
+        github = self.file_source == "github"
+        self.github_bar.setVisible(github)
+        self.local_bar.setVisible(not github)
+        self.file_detail.setVisible(github or self.workspace_path() is not None)
+        self.local_setup.setVisible(not github and self.workspace_path() is None)
+        self.file_filter.setVisible(github)
+        self.file_tree.clear()
+        self.detail_path.setText("")
+        self.detail_size.setText("")
+        self.detail_body.setPlainText("")
+        self.detail_body.setReadOnly(True)
+        self.local_document = None
+        self.local_dirty = False
+        self.local_diff_visible = False
+        if self.repo:
+            self._load_files()
+
+    def workspace_path(self) -> Path | None:
+        if not self.repo:
+            return None
+        return self.local.workspace.path_for(self.repo)
+
+    def goto_local_tab(self) -> None:
+        self.tabs.setCurrentIndex(self.tabs.count() - 1)
+
+    # The buttons are created before the later tasks add their real handlers.
+    def save_local_file(self, on_done: object = None) -> None:
+        self.notify("Local editing is not ready yet.", "warning")
+
+    def toggle_local_diff(self) -> None:
+        self.notify("Local diff is not ready yet.", "warning")
+
+    def stage_local(self, stage: bool) -> None:
+        self.notify("Local staging is not ready yet.", "warning")
+
+    def discard_local_file(self) -> None:
+        self.notify("Local discard is not ready yet.", "warning")
 
     def _load_files(self) -> None:
         workers.run(

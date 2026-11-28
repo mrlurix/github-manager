@@ -21,6 +21,7 @@ from _bootstrap import ensure_importable  # noqa: E402
 
 ensure_importable()
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.core.github_api import GitHubClient  # noqa: E402
@@ -129,6 +130,19 @@ def test_page(repo: str) -> None:
           page.file_tree.topLevelItemCount() >= 1,
           str(page.file_tree.topLevelItemCount()))
     page.file_filter.setText("")
+
+    check("Files has a source selector", hasattr(page, "source_mode"))
+    check("Files starts in GitHub mode", page.source_mode.currentText() == "GitHub")
+    check("the GitHub toolbar exists", hasattr(page, "github_bar") and not page.github_bar.isHidden())
+    check("the Local toolbar starts hidden", page.local_bar.isHidden())
+    check("the Local setup card starts hidden", page.local_setup.isHidden())
+
+    page.source_mode.setCurrentText("Local")
+    check("switching to Local hides the GitHub toolbar", page.github_bar.isHidden())
+    check("a missing working tree shows the setup card", not page.local_setup.isHidden())
+    check("the setup card links to the Local tab",
+          hasattr(page, "goto_local_tab") and callable(page.goto_local_tab))
+    page.source_mode.setCurrentText("GitHub")
 
     page._on_tags([
         {"name": "v1.2.0", "sha": "d" * 40},

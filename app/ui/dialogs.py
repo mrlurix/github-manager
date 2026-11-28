@@ -154,6 +154,39 @@ def confirm(
     return bool(dlg.exec())
 
 
+def ask_save_discard_cancel(
+    parent: QWidget | None, title: str, message: str
+) -> str:
+    """Ask whether to save, discard or cancel. Returns 'save', 'discard' or 'cancel'."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setModal(True)
+    dlg.setMinimumWidth(460)
+    layout = QVBoxLayout(dlg)
+    layout.setContentsMargins(24, 22, 24, 18)
+    layout.setSpacing(14)
+    layout.addWidget(label(title, "h2"))
+    body = label(message, "dim")
+    body.setWordWrap(True)
+    layout.addWidget(body)
+
+    answer = "cancel"
+    row = QHBoxLayout()
+    row.addStretch(1)
+    cancel = button("Cancel", variant="ghost")
+    discard = button("Discard", variant="danger")
+    save = button("Save", variant="primary")
+    cancel.clicked.connect(dlg.reject)
+    discard.clicked.connect(lambda: (answer := "discard", dlg.accept()))
+    save.clicked.connect(lambda: (answer := "save", dlg.accept()))
+    row.addWidget(cancel)
+    row.addWidget(discard)
+    row.addWidget(save)
+    layout.addLayout(row)
+    save.setDefault(True)
+    return answer if dlg.exec() else "cancel"
+
+
 class PromptDialog(BaseDialog):
     """Single field input."""
 
