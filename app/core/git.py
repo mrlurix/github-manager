@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .local_files import LocalFile, LocalFileError, LocalFiles, TextDocument
+
 #: The variable the credential helper reads. Set on the child only.
 TOKEN_ENV = "GHM_GIT_TOKEN"
 
@@ -392,6 +394,65 @@ class GitRepo:
             ).strip()
         except GitError:
             return ""
+
+    def _local_files(self) -> LocalFiles:
+        return LocalFiles(
+            self.path,
+            lambda args: self.git.run(args, cwd=self.path, timeout=60),
+        )
+
+    def _git_path(self, path: str) -> str:
+        self._local_files().validate(path)
+        return path.replace("\\", "/")
+
+    def files(self) -> list[LocalFile]:
+        return self._local_files().list()
+
+    def read_file(self, path: str) -> TextDocument:
+        return self._local_files().read(path)
+
+    def write_file(
+        self, path: str, text: str, encoding: str, expected_digest: str
+    ) -> TextDocument:
+        return self._local_files().write(path, text, encoding, expected_digest)
+
+    def diff(self, path: str = "", *, staged: bool = False) -> str:
+        args = ["diff", "--no-ext-diff", "--no-textconv"]
+        if staged:
+            args.append("--cached")
+        if path:
+            args += ["--", self._git_path(path)]
+        return self.git.run(args, cwd=self.path, timeout=60)
+
+    def stage(self, paths: list[str]) -> str:
+        checked = [self._git_path(path) for path in paths]
+        if not checked:
+            raise GitError("Choose at least one file to stage.")
+        return self.git.run(["add", "-A", "--", *checked], cwd=self.path, timeout=60)
+
+    def unstage(self, paths: list[str]) -> str:
+        checked = [self._git_path(path) for path in paths]
+        if not checked:
+            raise GitError("Choose at least one file to unstage.")
+        return self.git.run(
+            ["restore", "--staged", "--", *checked], cwd=self.path, timeout=60
+        )
+
+    def discard(self, path: str) -> str:
+        checked = self._git_path(path)
+        if any(change.path == checked for change in self.status().untracked):
+            self._local_files().delete(checked, "")
+            return f"Deleted untracked file {checked}"
+        return self.git.run(["restore", "--", checked], cwd=self.path, timeout=60)
+
+    def commit(self, message: str, *, amend: bool = False) -> str:
+        text = (message or "").strip()
+        if not text:
+            raise GitError("A commit message is required.")
+        args = ["commit", "-m", text]
+        if amend:
+            args.append("--amend")
+        return self.git.run(args, cwd=self.path, timeout=120)
 
     def pull(self) -> str:
         """Fast-forward only.

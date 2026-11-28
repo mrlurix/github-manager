@@ -163,8 +163,64 @@ def test_local_files() -> None:
         check("an untracked file can be deleted", not (root / "new.txt").exists())
 
 
+def test_edit_git_operations() -> None:
+    from app.core.git import Git, GitError, GitRepo
+    from app.core.local_files import LocalFileError
+
+    git = Git.locate()
+    if git is None:
+        check("git is available for edit tests", False)
+        return
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _make_repo(Path(tmp))
+        repo = GitRepo(root, git)
+
+        names = [item.path for item in repo.files()]
+        check("GitRepo.files reads the working tree", "README.md" in names, str(names))
+
+        document = repo.read_file("README.md")
+        check("GitRepo.read_file delegates to LocalFiles", document.text == "hello\n")
+
+        repo.write_file("README.md", "hello local\n", document.encoding, document.digest)
+        diff = repo.diff("README.md")
+        check("unstaged diff is available", "-hello" in diff and "+hello local" in diff, diff)
+
+        repo.stage(["README.md"])
+        staged = repo.diff("README.md", staged=True)
+        check("staged diff is available", "+hello local" in staged, staged)
+
+        repo.unstage(["README.md"])
+        check("unstage removes the staged change", "+hello local" not in repo.diff("README.md", staged=True))
+
+        repo.stage(["README.md"])
+        repo.commit("local edit")
+        log = repo.log(5)
+        check("a local commit reaches the log", log[0].subject == "local edit", log[0].subject)
+        check("a local commit is clean", repo.status().clean)
+
+        (root / "README.md").write_bytes(b"discard me\n")
+        repo.discard("README.md")
+        check("discard restores a tracked file", (root / "README.md").read_text(encoding="utf-8") == "hello local\n")
+
+        try:
+            repo.commit("")
+        except GitError as exc:
+            check("an empty commit message is refused", "message" in str(exc).lower(), str(exc))
+        else:
+            check("an empty commit message is refused", False)
+
+        try:
+            repo.diff("../escape")
+        except LocalFileError:
+            check("a diff path is validated", True)
+        else:
+            check("a diff path is validated", False)
+
+
 def main() -> None:
     test_local_files()
+    test_edit_git_operations()
     print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
     raise SystemExit(1 if FAILED else 0)
 
