@@ -15,7 +15,7 @@ will only ever talk about GitHub.
   <a href="https://github.com/mrlurix/github-manager/releases/latest">
     <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-0078D4">
   </a>
-  <img alt="Version" src="https://img.shields.io/badge/version-1.5.0-0078D4">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.8.0-0078D4">
   <img alt="Licence" src="https://img.shields.io/badge/licence-MIT-0078D4">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-34A853">
 </p>
@@ -63,6 +63,31 @@ branch from the current one, add or remove collaborators with their permissions.
 <p align="center">
   <img src="screenshots/04_repoadmin_dark.png" width="820">
 </p>
+
+### Local workspace
+
+The **Local** tab on the Repository page shows the repository as it exists on
+this machine. Clone it into the app's folder, or attach a clone you already
+have, and it reads the working tree: branch and upstream, commits ahead and
+behind, the fifty most recent commits, and every changed file grouped as staged,
+unstaged, untracked or conflicted.
+
+**Pull** and **Push** work from there. Pull is `--ff-only --no-rebase`, so the
+app never creates a merge commit you did not ask for and did not see; a diverged
+branch is reported instead. Push goes to the branch's own upstream and sets it
+on the first push. Both show git's own output rather than a paraphrase.
+
+This tab needs git on `PATH`. The app runs the git you already use instead of
+bundling a copy, so worktrees, submodules and your configuration behave exactly
+as they do in a terminal. If git is missing the tab says so and links to the
+download page; every other part of the app works without it.
+
+Your token never reaches a command line or `.git/config`: git reads it from the
+child process's environment through a credential helper that names the variable
+rather than the value.
+
+Editing, diff, staging and committing are not in this release. They are the next
+wave.
 
 ### Repositories, Issues & PRs, Releases & commits
 
@@ -120,6 +145,8 @@ service other than the GitHub API and whichever AI provider you configured.
 ## Running it from source
 
 You need **Python 3.10+** on Windows.
+
+The **Local** tab also needs git on `PATH`; everything else works without it.
 
 ```bat
 run.bat
@@ -279,8 +306,11 @@ would otherwise fail at launch with no build-time clue.
 python tests\run_all_tests.py
 ```
 
-Eleven suites, over a thousand checks, no network access required. Both the
+Thirteen suites, over 1,300 checks, no network access required. Both the
 GitHub API and the AI provider are stubbed, so nothing touches your account.
+The git suite is different: it builds real repositories in a temporary folder
+with the git on this machine, because the thing most likely to break is our
+reading of git's output, not our logic.
 
 `tests\mock_github_server.py` is a real HTTP server that speaks the GitHub REST
 API: it paginates with a genuine `Link: rel="next"`, returns base64 content,
@@ -326,7 +356,7 @@ app/
     pages/                  welcome, dashboard, readme, repositories,
                             repo_admin, issues, releases, assistant,
                             account, settings
-tests/                      eleven suites + a mock GitHub server
+tests/                      thirteen suites + a mock GitHub server
 docs_src/                   documentation site source
 tools/                      build_docs, make_logo, screenshot, verify_*
 ```

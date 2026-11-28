@@ -60,7 +60,7 @@ Installing [UPX](https://github.com/upx/upx) shrinks it further.
 python tests/run_all_tests.py
 ```
 
-Eleven suites, around 1100 checks. None of them reach the GitHub API or need a token:
+Thirteen suites, around 1350 checks. None of them reach the GitHub API or need a token:
 the only network traffic is to `tests/mock_github_server.py`, a real HTTP server
 running on your own machine.
 
@@ -77,6 +77,7 @@ running on your own machine.
 | `layout_test.py` | Every page at several window sizes |
 | `responsive_test.py` | No overlapping or clipped controls from 900×560 to 2560×1440 |
 | `repo_admin_test.py` | The Repository page, driven against the mock server |
+| `git_test.py` | Real temporary repositories: status, log, clone, pull, push and credentials |
 
 ### The site's own checks
 

@@ -51,6 +51,7 @@ description: A portable GitHub client for Windows, with an AI assistant that onl
         <span class="shot-chip">Tags</span>
         <span class="shot-chip">Collaborators</span>
         <span class="shot-chip">Webhooks</span>
+        <span class="shot-chip">Local</span>
       </div>
       <div class="shot-split">
         <div class="shot-pane">
@@ -84,7 +85,7 @@ description: A portable GitHub client for Windows, with an AI assistant that onl
     </div>
     <div data-reveal data-stagger="1">
       <h3>Inside one</h3>
-      <p>Browse the file tree, create branches, read tags, set collaborator permissions, inspect webhooks.</p>
+      <p>Browse the file tree, create branches, read tags, set collaborator permissions, inspect webhooks — then pull or push a real working tree on disk.</p>
     </div>
     <div data-reveal data-stagger="1">
       <h3>Issues &amp; PRs</h3>

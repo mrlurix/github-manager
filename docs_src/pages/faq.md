@@ -71,10 +71,20 @@ do with the core workflow. Deliberately left out.
 No. Creating one needs two-factor re-authentication in a browser, so the app
 sends you to the token page instead of pretending it can do it.
 
+### Do I need git installed?
+
+Only for the **Local** tab, which shows a working tree on disk and pulls or
+pushes it. The app deliberately runs the git you already use instead of
+bundling a copy: worktrees, submodules, your credential helper and every
+configuration edge case then behave exactly as they do in your terminal. Every
+other page talks to the GitHub API and works without git.
+
 ### Does it work offline?
 
-Only with a local model. The GitHub side needs a network because nothing is
-cached — and that is on purpose, so you never see a stale view of a repository.
+Only with a local model. The GitHub side needs a network because nothing from
+the API is cached — and that is on purpose, so you never see a stale view of a
+repository. The **Local** tab reads a real checkout rather than a cache, so it
+keeps working while the network is down; pulling and pushing do not.
 
 ### How many repositories can it see?
 
@@ -121,7 +131,7 @@ Run the tests before you push:
 python tests/run_all_tests.py
 ```
 
-All nine suites should be green.
+Every suite should be green.
 
 ## Licence
 

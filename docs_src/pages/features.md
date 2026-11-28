@@ -13,7 +13,7 @@ The app has ten pages. This one covers each of them.
 | Dashboard | Account overview, recent activity and shortcuts |
 | README Studio | Write and commit READMEs and the supporting files |
 | Repositories | Full management of your repositories |
-| Repository | What is inside one repository: files, branches, tags, collaborators, webhooks |
+| Repository | What is inside one repository: files, branches, tags, collaborators, webhooks, and the local working tree |
 | Issues & PRs | Work through issues and pull requests |
 | Releases & commits | Release notes, commit messages, branch names |
 | AI Assistant | Free-form chat, scoped strictly to GitHub |
@@ -163,6 +163,39 @@ Read-only, and said so on the tab. Each hook is listed with the events it fires
 on, and its target URL is in the tooltip. Hooks are created on GitHub rather
 than here, since a misconfigured one fires at someone else's server.
 
+### Local
+
+The tab that makes this a desktop client rather than a page in a window. It
+shows the repository as it exists on this machine.
+
+**Getting a working tree.** Two buttons when nothing is attached yet:
+
+- **Clone here** — clones into `data/repos/<owner>/<name>` next to the
+  application, so a portable install keeps its clones with it.
+- **Attach existing folder** — points the app at a clone you already have. It
+  must be the root of the working tree, not a folder inside it.
+
+Both write the same registry entry, so nothing else in the app needs to know
+which one you used.
+
+**What it shows.** The branch and its upstream, how many commits ahead or
+behind, whether the working tree is clean, the fifty most recent commits, and
+every changed file grouped as staged, unstaged, untracked or conflicted. A
+detached HEAD is named as one rather than shown as a blank branch.
+
+**Pull and push.** Pull is `git pull --ff-only --no-rebase`: if the branch
+cannot fast-forward, it says so and leaves the tree alone instead of making a
+merge commit you did not ask for. Push goes to the branch's own upstream, and
+sets it on the first push. Both report git's own output.
+
+**What it does not do yet.** Edit, diff, stage or commit. The changes list is
+read-only in this release; editing is the next wave.
+
+**git is required.** The app runs the git installed on the machine rather than
+bundling its own, so worktrees, submodules and the rest behave exactly as they
+do in a terminal. Without git on `PATH` the tab says so and links to the
+download page; every other part of the app works without it.
+
 > Every list on this page is loaded on its own, when you switch to the tab that
 > needs it. Opening the page costs one request, not five.
 
@@ -301,4 +334,5 @@ Stated plainly, so you are not looking for it:
 - **No SSH key or API key management** — creating a token needs re-authentication in a browser, so it is deliberately left out
 - **No domain-level analytics** — GitHub traffic graphs are not shown
 - **No webhooks are created or edited** — the Repository page lists them, but a hook you add here would start firing at a server you may not control
-- **No offline mode** — nothing is cached, so the app will not show you stale repository data
+- **No editing or committing locally** — the Local tab shows the working tree and syncs it, but changing a file and making a commit happens in your editor and terminal for now
+- **No offline mode for the API pages** — nothing from GitHub is cached, so the app will not show you stale repository data. The Local tab reads the real working tree, which is a checkout, not a cache

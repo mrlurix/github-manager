@@ -50,6 +50,12 @@ decrypt it.
 If that folder is not writable — inside Program Files, say — the app falls back
 to your user data folder automatically.
 
+The **Local** tab needs git on `PATH`. Everything else works without it. If you
+do not have git, install it from [git-scm.com](https://git-scm.com/downloads)
+and reopen the app. The app deliberately runs the git you already use rather
+than bundling a copy, so your worktrees, submodules and configuration behave
+exactly as they do in a terminal.
+
 ## Configure the AI
 
 Next step is picking a provider:
