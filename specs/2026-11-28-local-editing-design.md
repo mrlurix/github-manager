@@ -103,7 +103,9 @@ write, so a UTF-16 file stays UTF-16.
 it, then replaces the target with `os.replace`. Before replacing it compares
 the current file's digest with `expected_digest`; if they differ, the file was
 changed outside the app and the write is refused. A refused write never
-overwrites external work.
+overwrites external work. `delete()` uses the same check. An empty
+`expected_digest` skips the check only for an explicitly confirmed untracked
+file deletion, where there is no editor snapshot to compare against.
 
 Path safety is a property of this module, not of each caller:
 
@@ -121,6 +123,8 @@ timeouts and `CREATE_NO_WINDOW` handling as wave 1.
 
 ```python
 def files(self) -> list[LocalFile]           # delegates to LocalFiles
+def read_file(self, path: str) -> TextDocument
+def write_file(self, path: str, text: str, encoding: str, expected_digest: str) -> TextDocument
 def diff(self, path: str = "", *, staged: bool = False) -> str
 def stage(self, paths: list[str]) -> str
 def unstage(self, paths: list[str]) -> str
